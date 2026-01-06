@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Factor Factory: Common Multiples</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Changa+One&family=Roboto:wght@400;700&display=swap');
+
+        body {
+            font-family: 'Roboto', sans-serif;
+            overflow: hidden;
+            touch-action: none;
+            background-color: #334155; /* Slate 700 */
+        }
+
+        h1, .game-font {
+            font-family: 'Changa One', cursive;
+        }
+
+        /* Conveyor Belt Animation */
+        .conveyor-bg {
+            background: repeating-linear-gradient(
+                90deg,
+                #475569,
+                #475569 20px,
+                #1e293b 20px,
+                #1e293b 40px
+            );
+            animation: moveBelt 2s linear infinite;
+        }
+
+        @keyframes moveBelt {
+            from { background-position: 0 0; }
+            to { background-position: 40px 0; }
+        }
+
+        .box {
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+            transition: transform 0.1s;
+            cursor: grab;
+        }
+        .box:active {
+            cursor: grabbing;
+            transform: scale(1.1);
+            z-index: 50;
+        }
+
+        .chute-active {
+            transform: scale(1.05);
+            filter: brightness(1.2);
+            border-color: #fbbf24 !important; /* Amber 400 */
+        }
+
+        /* Particles */
+        .particle {
+            pointer-events: none;
+            position: absolute;
+            animation: particleFade 0.8s ease-out forwards;
+        }
+        @keyframes particleFade {
+            0% { transform: translate(0, 0) scale(1); opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+        }
+
+        /* Incinerator glow */
+        .incinerator-glow {
+            animation: pulseRed 1s infinite;
+        }
+        @keyframes pulseRed {
+            0%, 100% { box-shadow: 0 0 10px #ef4444; }
+            50% { box-shadow: 0 0 20px #ef4444; }
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col text-white">
+
+    <!-- Header / HUD -->
+    <div class="h-16 bg-slate-800 flex items-center justify-between px-4 z-20 border-b-4 border-slate-900 shadow-lg">
+        <div class="flex flex-col">
+            <div class="text-xs text-slate-400 uppercase tracking-widest">Factory Status</div>
+            <div class="game-font text-2xl text-yellow-400 tracking-wide">SCORE: <span id="score">0</span></div>
+        </div>
+        <div class="flex items-center gap-2">
+             <div class="text-red-400 font-bold text-xl">MISSED: <span id="lives">0</span>/3</div>
+             <button id="pauseBtn" class="bg-slate-600 hover:bg-slate-500 text-white rounded p-2 ml-4">
+                II
+             </button>
+        </div>
+    </div>
+
+    <!-- Game Area -->
+    <div id="gameContainer" class="flex-1 relative overflow-hidden bg-slate-700">
+        
+        <!-- Conveyor Belt Structure -->
+        <div class="absolute top-8 left-0 w-full h-32 bg-slate-800 border-y-8 border-slate-900 z-0 flex items-center">
+            <!-- Moving Belt Pattern -->
+            <div class="w-full h-24 conveyor-bg relative opacity-80" id="conveyorBelt"></div>
+        </div>
+
+        <!-- Incinerator (End of line) -->
+        <div class="absolute top-4 right-0 w-16 h-40 bg-red-900/80 border-l-4 border-red-950 z-10 flex items-center justify-center incinerator-glow">
+            <span class="text-xs font-bold -rotate-90 text-red-200 tracking-widest">INCINERATOR</span>
+        </div>
+
+        <!-- Drop Zones / Chutes (Bottom Half) -->
+        <div class="absolute bottom-0 w-full h-1/2 flex gap-2 p-2 pb-4 z-0">
+            
+            <!-- Chute A -->
+            <div id="zoneA" class="flex-1 bg-blue-900/50 rounded-xl border-4 border-blue-500/50 flex flex-col items-center justify-end p-4 transition-all duration-200 relative group">
+                <div class="absolute inset-0 flex items-center justify-center opacity-20 pointer-events-none">
+                    <svg class="w-24 h-24" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 9h-2V7h-2v5H6v2h2v5h2v-5h2v-2z"/></svg>
+                </div>
+                <div class="text-center z-10 pointer-events-none">
+                    <div class="text-blue-300 text-sm uppercase font-bold mb-1">Chute A</div>
+                    <div id="labelA" class="game-font text-xl md:text-3xl text-white drop-shadow-md">...</div>
+                </div>
+            </div>
+
+            <!-- Chute Both -->
+            <div id="zoneBoth" class="flex-1 bg-purple-900/50 rounded-xl border-4 border-purple-500/50 flex flex-col items-center justify-end p-4 transition-all duration-200 relative">
+                <div class="absolute inset-0 flex items-center justify-center opacity-20 pointer-events-none">
+                    <svg class="w-24 h-24" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z"/></svg>
+                </div>
+                <div class="text-center z-10 pointer-events-none">
+                    <div class="text-purple-300 text-sm uppercase font-bold mb-1">BOTH</div>
+                    <div class="game-font text-xl md:text-3xl text-white drop-shadow-md">A & B</div>
+                </div>
+            </div>
+
+            <!-- Chute B -->
+            <div id="zoneB" class="flex-1 bg-green-900/50 rounded-xl border-4 border-green-500/50 flex flex-col items-center justify-end p-4 transition-all duration-200 relative">
+                <div class="absolute inset-0 flex items-center justify-center opacity-20 pointer-events-none">
+                     <svg class="w-24 h-24" fill="currentColor" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 9h-2V7h-2v5H6v2h2v5h2v-5h2v-2z"/></svg>
+                </div>
+                <div class="text-center z-10 pointer-events-none">
+                    <div class="text-green-300 text-sm uppercase font-bold mb-1">Chute B</div>
+                    <div id="labelB" class="game-font text-xl md:text-3xl text-white drop-shadow-md">...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Box Container (Elements injected here) -->
+        <div id="boxLayer" class="absolute inset-0 pointer-events-none z-20"></div>
+
+    </div>
+
+    <!-- Modals -->
+    <div id="overlay" class="absolute inset-0 z-50 bg-slate-900/95 flex flex-col items-center justify-center p-6 text-center backdrop-blur-sm">
+        <h1 class="text-5xl md:text-6xl text-yellow-400 mb-2 drop-shadow-lg tracking-wider">Factor Factory</h1>
+        <p class="text-slate-300 text-lg mb-8 max-w-md">Sort the boxes into the correct chutes before they hit the incinerator!</p>
+        
+        <div class="bg-white/10 rounded-xl p-6 mb-8 w-full max-w-sm border border-white/20 text-left">
+            <div class="mb-4">
+                <strong class="text-purple-300">IMPORTANT:</strong> If a number fits <span class="text-yellow-300">BOTH</span> rules, it MUST go in the <span class="text-purple-300">MIDDLE</span> chute.
+            </div>
+            <ul class="list-disc pl-5 text-sm text-slate-300 space-y-2">
+                <li>Drag boxes from the belt.</li>
+                <li>Drop them in the matching zone.</li>
+                <li>Don't let them fall off the edge!</li>
+            </ul>
+        </div>
+
+        <button id="startBtn" class="bg-green-500 hover:bg-green-600 text-white text-2xl font-bold py-4 px-12 rounded shadow-[0_4px_0_rgb(21,128,61)] active:shadow-[0_0px_0_rgb(21,128,61)] active:translate-y-1 transition transform">
+            Start Shift
+        </button>
+        <div id="finalScore" class="hidden mt-6 text-3xl font-bold text-white">Production Report: 0</div>
+    </div>
+
+    <script>
+        // === TEACHER SETTINGS ===
+        const CONFIG = {
+            beltSpeed: 1.5,        // Speed of boxes moving right (pixels per frame)
+            spawnRate: 2500,       // Milliseconds between new boxes
+            gravity: 15,           // How snappy the drag feels (not physics gravity)
+            maxMisses: 3,          // Game Over after this many misses
+            scoreToWinRound: 10    // Change rules after this many points (optional logic)
+        };
+
+        // === GAME STATE ===
+        const state = {
+            isPlaying: false,
+            score: 0,
+            misses: 0,
+            lastSpawn: 0,
+            boxes: [], // Array of box objects {id, el, val, x, y, isDragging}
+            rules: {
+                type: 'multiples', // 'multiples' or 'factors'
+                a: 2,
+                b: 3
+            },
+            draggedBox: null,
+            dragOffset: {x:0, y:0}
+        };
+
+        // === DOM ELEMENTS ===
+        const els = {
+            score: document.getElementById('score'),
+            lives: document.getElementById('lives'),
+            boxLayer: document.getElementById('boxLayer'),
+            labelA: document.getElementById('labelA'),
+            labelB: document.getElementById('labelB'),
+            overlay: document.getElementById('overlay'),
+            startBtn: document.getElementById('startBtn'),
+            finalScore: document.getElementById('finalScore'),
+            zones: {
+                a: document.getElementById('zoneA'),
+                both: document.getElementById('zoneBoth'),
+                b: document.getElementById('zoneB')
+            },
+            pauseBtn: document.getElementById('pauseBtn'),
+            conveyorBelt: document.getElementById('conveyorBelt')
+        };
+
+        // === AUDIO SYSTEM (Synthesized) ===
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            const now = audioCtx.currentTime;
+            
+            if (type === 'correct') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.linearRampToValueAtTime(880, now + 0.1);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            } else if (type === 'wrong') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, now);
+                osc.frequency.linearRampToValueAtTime(100, now + 0.2);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            } else if (type === 'incinerate') {
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(100, now);
+                osc.frequency.exponentialRampToValueAtTime(50, now + 0.3);
+                gain.gain.setValueAtTime(0.1, now);
+                gain.gain.linearRampToValueAtTime(0, now + 0.5);
+                osc.start(now);
+                osc.stop(now + 0.5);
+            }
+        }
+
+        // === LOGIC ===
+
+        function generateRules() {
+            // Randomly choose a set of rules that have intersections
+            const pairs = [
+                {a: 2, b: 3}, // Mults of 2 & 3 (Common: 6)
+                {a: 2, b: 5}, // Mults of 2 & 5 (Common: 10)
+                {a: 3, b: 4}, // Mults of 3 & 4 (Common: 12)
+                {a: 3, b: 5}, // Mults of 3 & 5 (Common: 15)
+                {a: 4, b: 6}, // Mults of 4 & 6 (Common: 12)
+                {a: 5, b: 10} // Mults of 5 & 10 (Common: 10) - Tricky!
+            ];
+            
+            const pair = pairs[Math.floor(Math.random() * pairs.length)];
+            state.rules.a = pair.a;
+            state.rules.b = pair.b;
+            state.rules.type = 'multiples';
+
+            els.labelA.innerText = `Multiples of ${state.rules.a}`;
+            els.labelB.innerText = `Multiples of ${state.rules.b}`;
+        }
+
+        function generateValue() {
+            // We need to generate numbers that fit: A only, B only, or Both.
+            // Occasionally generate a distractor? No, keep it focused on sorting.
+            
+            const r = Math.random();
+            const ra = state.rules.a;
+            const rb = state.rules.b;
+            const lcm = (ra * rb) / gcd(ra, rb); // Simple LCM for generating "Both"
+
+            let val;
+
+            if (r < 0.33) {
+                // Type A Only (try to avoid B)
+                do {
+                    val = ra * (Math.floor(Math.random() * 10) + 1);
+                } while (val % rb === 0);
+            } else if (r < 0.66) {
+                // Type B Only (try to avoid A)
+                do {
+                    val = rb * (Math.floor(Math.random() * 10) + 1);
+                } while (val % ra === 0);
+            } else {
+                // Both (LCM)
+                val = lcm * (Math.floor(Math.random() * 4) + 1);
+            }
+            return val;
+        }
+
+        function gcd(a, b) {
+            return !b ? a : gcd(b, a % b);
+        }
+
+        function spawnBox() {
+            const val = generateValue();
+            const id = 'box-' + Date.now();
+            
+            const div = document.createElement('div');
+            div.className = 'box absolute w-16 h-16 bg-amber-200 border-4 border-amber-600 rounded flex items-center justify-center text-slate-900 text-2xl font-bold select-none pointer-events-auto';
+            div.innerText = val;
+            div.id = id;
+            
+            // Initial Pos (Start of Belt)
+            const startY = 60; // Approx middle of belt (top 8 + padding)
+            const startX = -70; // Off screen left
+
+            div.style.transform = `translate(${startX}px, ${startY}px)`;
+            
+            // Add interactions
+            div.addEventListener('mousedown', handleStart);
+            div.addEventListener('touchstart', handleStart, {passive: false});
+
+            els.boxLayer.appendChild(div);
+
+            state.boxes.push({
+                id: id,
+                el: div,
+                val: val,
+                x: startX,
+                y: startY,
+                isDragging: false
+            });
+        }
+
+        // === DRAG & DROP HANDLERS ===
+
+        function handleStart(e) {
+            if (!state.isPlaying) return;
+            e.preventDefault(); // Prevent text selection/scroll
+
+            const boxEl = e.target.closest('.box');
+            if (!boxEl) return;
+
+            const boxObj = state.boxes.find(b => b.id === boxEl.id);
+            if (!boxObj) return;
+
+            state.draggedBox = boxObj;
+            boxObj.isDragging = true;
+            boxObj.el.style.zIndex = 100;
+            boxObj.el.classList.add('scale-110', 'rotate-3');
+
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            // Calculate offset so box doesn't snap to center of mouse
+            const rect = boxEl.getBoundingClientRect();
+            // We need to account for the fact that x/y are translate values, not screen coords
+            // Simpler approach: update pos to mouse instantly for snap feeling
+            state.dragOffset.x = 0; 
+            state.dragOffset.y = 0;
+        }
+
+        function handleMove(e) {
+            if (!state.draggedBox) return;
+            e.preventDefault();
+
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+            // Convert screen coords to container relative coords
+            const containerRect = document.getElementById('gameContainer').getBoundingClientRect();
+            
+            const relX = clientX - containerRect.left - 32; // -32 for half width
+            const relY = clientY - containerRect.top - 32;
+
+            state.draggedBox.x = relX;
+            state.draggedBox.y = relY;
+            
+            state.draggedBox.el.style.transform = `translate(${relX}px, ${relY}px)`;
+
+            highlightZones(clientX, clientY);
+        }
+
+        function handleEnd(e) {
+            if (!state.draggedBox) return;
+
+            const box = state.draggedBox;
+            const clientX = e.changedTouches ? e.changedTouches[0].clientX : e.clientX;
+            const clientY = e.changedTouches ? e.changedTouches[0].clientY : e.clientY;
+
+            // Check Drop Zones
+            const hit = checkDrop(clientX, clientY);
+            
+            if (hit) {
+                processDrop(box, hit);
+            } else {
+                // Drop failed, release box but leave it where it was dropped? 
+                // Or snap back to belt? Let's leave it, but gravity/conveyor doesn't affect it while not on belt?
+                // Simpler: If dropped in "thin air", it falls.
+                // For this game, if dropped anywhere not a zone, it just stays dragging=false and moves with belt logic only if y < beltHeight?
+                // Let's make it simple: It stays where dropped, but if not in zone, it doesn't score.
+                box.isDragging = false;
+                box.el.style.zIndex = '';
+                box.el.classList.remove('scale-110', 'rotate-3');
+            }
+
+            // Clear highlights
+            Object.values(els.zones).forEach(z => z.classList.remove('chute-active'));
+            state.draggedBox = null;
+        }
+
+        function highlightZones(x, y) {
+            // Simple visual feedback
+            Object.values(els.zones).forEach(z => z.classList.remove('chute-active'));
+            const hit = checkDrop(x, y);
+            if (hit) els.zones[hit].classList.add('chute-active');
+        }
+
+        function checkDrop(x, y) {
+            // Check bounding boxes of zones
+            for (const [key, el] of Object.entries(els.zones)) {
+                const rect = el.getBoundingClientRect();
+                if (x > rect.left && x < rect.right && y > rect.top && y < rect.bottom) {
+                    return key;
+                }
+            }
+            return null;
+        }
+
+        function processDrop(box, zoneKey) {
+            // Validate Logic
+            const val = box.val;
+            const fitsA = val % state.rules.a === 0;
+            const fitsB = val % state.rules.b === 0;
+
+            let correctZone = '';
+            if (fitsA && fitsB) correctZone = 'both';
+            else if (fitsA) correctZone = 'a';
+            else if (fitsB) correctZone = 'b';
+            else correctZone = 'none'; // Should not happen based on generator
+
+            if (zoneKey === correctZone) {
+                // Correct!
+                state.score += 10;
+                playSound('correct');
+                createParticles(box.x + 32, box.y + 32, 'yellow');
+            } else {
+                // Wrong Bin!
+                state.misses++;
+                playSound('wrong');
+                createParticles(box.x + 32, box.y + 32, 'red');
+            }
+
+            // Remove box
+            box.el.remove();
+            state.boxes = state.boxes.filter(b => b.id !== box.id);
+            
+            updateUI();
+        }
+
+        // === GAME LOOP ===
+
+        function update(timestamp) {
+            if (!state.isPlaying) return;
+
+            // Spawning
+            if (timestamp - state.lastSpawn > CONFIG.spawnRate) {
+                spawnBox();
+                state.lastSpawn = timestamp;
+            }
+
+            // Move Boxes
+            const beltY = 130; // Approx height where belt ends visually
+            const limitX = window.innerWidth;
+
+            state.boxes.forEach((box, index) => {
+                if (box.isDragging) return;
+
+                // Move logic
+                // If on belt (Y < 130 approx), move right
+                if (box.y < beltY) {
+                    box.x += CONFIG.beltSpeed;
+                    
+                    // Box "bobbing" on belt
+                    const bob = Math.sin(timestamp / 100) * 2;
+                    box.el.style.transform = `translate(${box.x}px, ${box.y + bob}px)`;
+
+                    // Check if fell off end (Incinerator)
+                    if (box.x > limitX - 60) {
+                        handleIncinerate(box);
+                    }
+                } else {
+                    // If dropped below belt but not in a zone, maybe it should fall?
+                    // For now, let's just let it sit or delete it.
+                    // To keep it clean: if y > beltY and not dragging, it's weird. 
+                    // Let's assume user always drags to zone.
+                }
+            });
+
+            requestAnimationFrame(update);
+        }
+
+        function handleIncinerate(box) {
+            box.el.remove();
+            state.boxes = state.boxes.filter(b => b.id !== box.id);
+            state.misses++;
+            playSound('incinerate');
+            updateUI();
+        }
+
+        function updateUI() {
+            els.score.innerText = state.score;
+            els.lives.innerText = state.misses;
+
+            if (state.misses >= CONFIG.maxMisses) {
+                endGame();
+            }
+        }
+
+        function createParticles(x, y, color) {
+            for(let i=0; i<8; i++) {
+                const p = document.createElement('div');
+                p.className = `particle w-4 h-4 rounded-full ${color === 'yellow' ? 'bg-yellow-400' : 'bg-red-500'}`;
+                p.style.left = x + 'px';
+                p.style.top = y + 'px';
+                
+                const angle = Math.random() * Math.PI * 2;
+                const dist = Math.random() * 50 + 20;
+                const tx = Math.cos(angle) * dist + 'px';
+                const ty = Math.sin(angle) * dist + 'px';
+                
+                p.style.setProperty('--tx', tx);
+                p.style.setProperty('--ty', ty);
+                
+                document.body.appendChild(p);
+                setTimeout(() => p.remove(), 800);
+            }
+        }
+
+        // === CONTROL FLOW ===
+
+        function startGame() {
+            state.score = 0;
+            state.misses = 0;
+            state.boxes.forEach(b => b.el.remove());
+            state.boxes = [];
+            
+            generateRules();
+            updateUI();
+
+            els.overlay.classList.add('hidden');
+            els.finalScore.classList.add('hidden');
+            
+            state.isPlaying = true;
+            state.lastSpawn = performance.now();
+            requestAnimationFrame(update);
+        }
+
+        function endGame() {
+            state.isPlaying = false;
+            els.overlay.classList.remove('hidden');
+            els.startBtn.innerText = "Next Shift";
+            els.finalScore.innerText = `Production Report: ${state.score}`;
+            els.finalScore.classList.remove('hidden');
+        }
+
+        function togglePause() {
+            if(state.isPlaying) {
+                state.isPlaying = false;
+                els.pauseBtn.innerText = "▶";
+            } else if (!state.isPlaying && els.overlay.classList.contains('hidden')) {
+                state.isPlaying = true;
+                state.lastSpawn = performance.now(); // reset timer so we don't spawn instantly
+                requestAnimationFrame(update);
+                els.pauseBtn.innerText = "II";
+            }
+        }
+
+        // Global Listeners
+        window.addEventListener('mousemove', handleMove);
+        window.addEventListener('mouseup', handleEnd);
+        window.addEventListener('touchmove', handleMove, {passive: false});
+        window.addEventListener('touchend', handleEnd);
+        
+        els.startBtn.addEventListener('click', startGame);
+        els.pauseBtn.addEventListener('click', togglePause);
+
+    </script>
+</body>
+</html>
